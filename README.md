@@ -20,8 +20,9 @@ A modern web application that transforms images using AI-powered style transfer,
 
 - **Frontend**: Next.js 14, React 18, TypeScript, Tailwind CSS
 - **Backend**: Rust with WebAssembly
-- **Image Processing**: Rust image crate with custom style algorithms
-- **Build Tools**: wasm-pack, Cargo
+- **Style models**: five fast neural style networks, run by ONNX Runtime Web
+- **Pixel work**: Rust, compiled to one 18 KB WebAssembly file with no dependencies. It turns the photo into the tensor a model wants, and the model's output back into a picture
+- **Build Tools**: Cargo
 
 ## Prerequisites
 
@@ -29,7 +30,6 @@ Before you begin, ensure you have the following installed:
 
 - [Node.js](https://nodejs.org/) (v18 or higher)
 - [Rust](https://rustup.rs/) (latest stable version)
-- [wasm-pack](https://rustwasm.github.io/wasm-pack/) (for building WebAssembly)
 
 ## Installation
 
@@ -43,9 +43,6 @@ Before you begin, ensure you have the following installed:
 2. **Install Rust dependencies**
 
    ```bash
-   # Install wasm-pack globally
-   cargo install wasm-pack
-
    # Install Rust target for WebAssembly
    rustup target add wasm32-unknown-unknown
    ```
@@ -67,7 +64,7 @@ Before you begin, ensure you have the following installed:
    ./download-models.sh
    ```
 
-5. **Build the WebAssembly module**
+5. **Build the WebAssembly module** (only after changing the Rust: the result is committed in `frontend/public`)
    ```bash
    npm run build:wasm
    ```
@@ -116,7 +113,6 @@ webassembly-image-transfer/
 ├── rust-backend/            # Rust code for WASM compilation
 │   ├── src/                # Rust source code
 │   └── Cargo.toml         # Rust dependencies
-├── wasm/                    # Compiled WebAssembly files
 ├── download-models.ps1     # Windows model download script
 ├── download-models.sh      # Unix/Linux model download script
 └── package.json            # Root workspace configuration
@@ -162,7 +158,6 @@ The application uses ONNX fast neural style models for instant image transformat
 
 1. **WebAssembly not loading**
 
-   - Check if wasm-pack is installed
    - Verify Rust target is added
    - Check browser console for errors
 

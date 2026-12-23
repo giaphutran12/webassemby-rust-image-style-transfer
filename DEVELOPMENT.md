@@ -24,12 +24,6 @@ nvm install --lts
 nvm use --lts
 ```
 
-#### Install wasm-pack
-
-```bash
-cargo install wasm-pack
-```
-
 ### 2. Project Setup
 
 ```bash
@@ -80,7 +74,7 @@ npm run build:frontend
 - **Language**: Rust
 - **Target**: WebAssembly (wasm32-unknown-unknown)
 - **Image Processing**: Custom algorithms for style transfer
-- **Build Tool**: wasm-pack
+- **Build Tool**: Cargo
 
 ### Key Components
 
@@ -105,8 +99,7 @@ The application currently supports ONNX fast neural style models for image trans
 
 ### 2. WebAssembly Development
 
-- Use `wasm-pack build --target web` for web builds
-- Use `wasm-pack build --target nodejs` for Node.js builds
+- Run `npm run build:wasm` after changing the Rust and commit the result
 - Check browser console for WebAssembly loading errors
 - Use browser dev tools to inspect WebAssembly modules
 
@@ -131,9 +124,6 @@ The application currently supports ONNX fast neural style models for image trans
 #### WebAssembly Not Loading
 
 ```bash
-# Check if wasm-pack is installed
-wasm-pack --version
-
 # Check if target is added
 rustup target list | grep wasm32
 
@@ -154,9 +144,6 @@ npm run build:wasm
 # Clean Rust build cache
 cd rust-backend
 cargo clean
-
-# Reinstall wasm-pack
-cargo install wasm-pack --force
 
 # Check Rust version
 rustc --version
@@ -281,7 +268,6 @@ NEXT_PUBLIC_WASM_PATH=/wasm/
 
 ### Tools
 
-- [wasm-pack](https://rustwasm.github.io/wasm-pack/)
 - [Rust Playground](https://play.rust-lang.org/)
 - [WebAssembly Studio](https://webassembly.studio/)
 

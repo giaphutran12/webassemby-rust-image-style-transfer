@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
 import {
   Upload,
   Image as ImageIcon,
@@ -8,7 +8,6 @@ import {
   Sparkles,
   Loader2,
 } from "lucide-react";
-import { loadWasmModule, processImageWithWasm } from "../lib/wasm-loader";
 import {
   runFastStyleOnnx,
   runAdversarialInception,
@@ -25,38 +24,38 @@ const styles = [
   // ONNX fast styles
   {
     id: "onnx_udnie",
-    name: "Udnie (ONNX)",
+    name: "Udnie",
     description: "Fast neural style model",
     color: "from-indigo-500 to-blue-400",
   },
   {
     id: "onnx_candy",
-    name: "Candy (ONNX)",
+    name: "Candy",
     description: "Fast neural style model",
     color: "from-pink-500 to-rose-400",
   },
   {
     id: "onnx_mosaic",
-    name: "Mosaic (ONNX)",
+    name: "Mosaic",
     description: "Fast neural style model",
     color: "from-emerald-500 to-teal-400",
   },
   {
     id: "onnx_rain-princess",
-    name: "Rain Princess (ONNX)",
+    name: "Rain Princess",
     description: "Romantic painterly style",
     color: "from-purple-500 to-pink-400",
   },
   {
     id: "onnx_pointilism",
-    name: "Pointilism (ONNX)",
+    name: "Pointilism",
     description: "Pointillist painting style",
     color: "from-yellow-500 to-orange-400",
   },
   {
     id: "onnx_adv-inception",
-    name: "Adversarial Inception (ONNX)",
-    description: "Image classification model",
+    name: "What is it?",
+    description: "Names what is in the photo (95 MB download)",
     color: "from-red-500 to-pink-400",
   },
 ];
@@ -67,35 +66,8 @@ export default function ImageStyleTransfer() {
   const [selectedStyle, setSelectedStyle] = useState<string>("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [result, setResult] = useState<StyleTransferResult | null>(null);
-  const [wasmModule, setWasmModule] = useState<any>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Load WebAssembly module
-  useEffect(() => {
-    const loadWasm = async () => {
-      try {
-        const module = await loadWasmModule();
-        setWasmModule(module);
-      } catch (error) {
-        console.error("Failed to load WebAssembly module:", error);
-
-        // Fallback to simulation for development
-        console.log("Using simulated WebAssembly module for development");
-        setWasmModule({
-          process_image_style: async (imageData: Uint8Array, style: string) => {
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-            return {
-              success: true,
-              message: `Successfully applied ${style} style (simulated)`,
-              processed_image_data: imagePreview,
-            };
-          },
-        });
-      }
-    };
-
-    loadWasm();
-  }, []);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -116,62 +88,30 @@ export default function ImageStyleTransfer() {
   };
 
   const processImage = async () => {
-    if (!selectedImage || !selectedStyle || !wasmModule) return;
+    if (!selectedImage || !selectedStyle) return;
 
     setIsProcessing(true);
     setResult(null);
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
     try {
-      // Convert image to Uint8Array
-      const arrayBuffer = await selectedImage.arrayBuffer();
-      const imageData = new Uint8Array(arrayBuffer);
-
-      let result;
-
-      if (selectedStyle.startsWith("onnx_")) {
-        const modelId = selectedStyle.replace("onnx_", "");
-
-        if (modelId === "adv-inception") {
-          // Run Adversarial Inception model
-          const inceptionResult = await runAdversarialInception(imagePreview);
-          result = {
-            success: true,
-            message: `Adversarial Inception: ${inceptionResult.classification}`,
-            processed_image_data: inceptionResult.image,
-          };
-        } else {
-          // Run ONNX Fast Neural Style
-          const styleId = modelId as FastStyleId;
-          const dataUrl = await runFastStyleOnnx(imagePreview, styleId);
-          result = {
-            success: true,
-            message: `Successfully applied ${styleId} (ONNX)`,
-            processed_image_data: dataUrl,
-          };
-        }
-      } else if (
-        wasmModule.process_image_style &&
-        typeof wasmModule.process_image_style === "function"
-      ) {
-        // Real WebAssembly module (Rust)
-        result = await processImageWithWasm(
-          wasmModule,
-          imageData,
-          selectedStyle
-        );
-      } else {
-        // Fallback simulation
-        result = await wasmModule.process_image_style(imageData, selectedStyle);
-      }
-
-      console.log("Final processing result:", result);
-      setResult(result);
+      const modelId = selectedStyle.replace("onnx_", "");
+      setResult(
+        modelId === "adv-inception"
+          ? { success: true, message: await runAdversarialInception(imagePreview) }
+          : {
+              success: true,
+              message: styles.find((s) => s.id === selectedStyle)?.name ?? modelId,
+              processed_image_data: await runFastStyleOnnx(
+                imagePreview,
+                modelId as FastStyleId
+              ),
+            }
+      );
     } catch (error) {
-      console.error("Error processing image:", error);
-      setResult({
-        success: false,
-        message: "Failed to process image. Please try again.",
-      });
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error(`[style] ${selectedStyle} failed: ${reason}`);
+      setResult({ success: false, message: `That did not work: ${reason}` });
     } finally {
       setIsProcessing(false);
     }
@@ -204,7 +144,7 @@ export default function ImageStyleTransfer() {
         {/* Left Column - Image Upload and Style Selection */}
         <div className="space-y-6">
           {/* Image Upload */}
-          <div className="card animate-float">
+          <div className="card">
             <h3 className="text-xl font-semibold text-white mb-4">
               Upload Image
             </h3>
@@ -227,8 +167,9 @@ export default function ImageStyleTransfer() {
                     className="w-full h-64 object-cover rounded-lg shadow-lifted"
                   />
                   <button
-                    onClick={() => setImagePreview("")}
-                    className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-2 hover:bg-red-600 transition-colors shadow"
+                    onClick={resetAll}
+                    aria-label="Remove the photo"
+                    className="absolute top-2 right-2 bg-red-500 text-white rounded-full h-11 w-11 hover:bg-red-600 transition-colors shadow"
                   >
                     ×
                   </button>
@@ -249,7 +190,7 @@ export default function ImageStyleTransfer() {
           </div>
 
           {/* Style Selection */}
-          <div className="card animate-float">
+          <div className="card">
             <h3 className="text-xl font-semibold text-white mb-4">
               Choose Style
             </h3>
@@ -307,7 +248,7 @@ export default function ImageStyleTransfer() {
 
         {/* Right Column - Results */}
         <div className="space-y-6">
-          <div className="card animate-float">
+          <div ref={resultsRef} className="card scroll-mt-6">
             <h3 className="text-xl font-semibold text-white mb-4">Results</h3>
 
             {!result && !isProcessing && (
@@ -336,7 +277,7 @@ export default function ImageStyleTransfer() {
                       : "bg-rose-500/15 text-rose-300"
                   }`}
                 >
-                  <p className="font-medium">{result.message}</p>
+                  <p className="whitespace-pre-line font-medium">{result.message}</p>
                 </div>
 
                 {result.success && result.processed_image_data && (
@@ -344,8 +285,8 @@ export default function ImageStyleTransfer() {
                     <div className="relative">
                       <img
                         src={result.processed_image_data}
-                        alt="Processed result"
-                        className="w-full h-64 object-cover rounded-lg shadow-lifted"
+                        alt={`Your photo painted in the style of ${result.message}`}
+                        className="h-auto w-full rounded-lg shadow-lifted"
                       />
                     </div>
 
@@ -360,39 +301,6 @@ export default function ImageStyleTransfer() {
                 )}
               </div>
             )}
-          </div>
-
-          {/* WebAssembly Status */}
-          <div className="card">
-            <h3 className="text-xl font-semibold text-gray-800 mb-4">
-              System Status
-            </h3>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-gray-600">WebAssembly Module</span>
-                <span
-                  className={`px-2 py-1 rounded-full text-xs font-medium ${
-                    wasmModule
-                      ? "bg-green-100 text-green-800"
-                      : "bg-yellow-100 text-yellow-800"
-                  }`}
-                >
-                  {wasmModule ? "Loaded" : "Loading..."}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-gray-600">Image Processing</span>
-                <span
-                  className={`px-2 py-1 rounded-full text-xs font-medium ${
-                    isProcessing
-                      ? "bg-blue-100 text-blue-800"
-                      : "bg-gray-100 text-gray-600"
-                  }`}
-                >
-                  {isProcessing ? "Active" : "Ready"}
-                </span>
-              </div>
-            </div>
           </div>
         </div>
       </div>
