@@ -51,12 +51,6 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source ~/.cargo/env
 ```
 
-**"wasm-pack not found"**
-
-```bash
-cargo install wasm-pack
-```
-
 **"WebAssembly target not found"**
 
 ```bash

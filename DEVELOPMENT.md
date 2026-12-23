@@ -145,9 +145,6 @@ npm run build:wasm
 cd rust-backend
 cargo clean
 
-# Reinstall wasm-pack
-cargo install wasm-pack --force
-
 # Check Rust version
 rustc --version
 ```
@@ -271,7 +268,6 @@ NEXT_PUBLIC_WASM_PATH=/wasm/
 
 ### Tools
 
-- [wasm-pack](https://rustwasm.github.io/wasm-pack/)
 - [Rust Playground](https://play.rust-lang.org/)
 - [WebAssembly Studio](https://webassembly.studio/)
 

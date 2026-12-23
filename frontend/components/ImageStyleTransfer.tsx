@@ -67,6 +67,7 @@ export default function ImageStyleTransfer() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [result, setResult] = useState<StyleTransferResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const resultsRef = useRef<HTMLDivElement>(null);
 
   const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -91,6 +92,7 @@ export default function ImageStyleTransfer() {
 
     setIsProcessing(true);
     setResult(null);
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
     try {
       const modelId = selectedStyle.replace("onnx_", "");
@@ -246,7 +248,7 @@ export default function ImageStyleTransfer() {
 
         {/* Right Column - Results */}
         <div className="space-y-6">
-          <div className="card">
+          <div ref={resultsRef} className="card scroll-mt-6">
             <h3 className="text-xl font-semibold text-white mb-4">Results</h3>
 
             {!result && !isProcessing && (
