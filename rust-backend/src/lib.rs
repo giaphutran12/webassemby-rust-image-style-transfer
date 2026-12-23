@@ -1,67 +1,92 @@
-use wasm_bindgen::prelude::*;
-use serde::{Deserialize, Serialize};
+//! The pixel work on both sides of a style model.
+//!
+//! A photo is one row of red, green, blue, alpha bytes per pixel. The models want
+//! every red value, then every green, then every blue, as floats from 0 to 255.
 
-#[wasm_bindgen]
-extern "C" {
-    fn alert(s: &str);
+use std::alloc::{alloc, dealloc, Layout};
+
+const ALIGN: usize = 16;
+
+fn layout(bytes: usize) -> Layout {
+    Layout::from_size_align(bytes.max(1), ALIGN).expect("a buffer size that fits in memory")
 }
 
-#[derive(Serialize, Deserialize)]
-pub struct StyleTransferResult {
-    pub success: bool,
-    pub message: String,
-    pub processed_image_data: Option<String>,
+#[no_mangle]
+pub extern "C" fn reserve(bytes: usize) -> *mut u8 {
+    unsafe { alloc(layout(bytes)) }
 }
 
-#[wasm_bindgen]
-pub fn greet(name: &str) -> String {
-    format!("Hello, {}! Welcome to Image Style Transfer", name)
+/// # Safety
+/// `buffer` must come from `reserve` with the same `bytes`.
+#[no_mangle]
+pub unsafe extern "C" fn release(buffer: *mut u8, bytes: usize) {
+    dealloc(buffer, layout(bytes));
 }
 
-#[wasm_bindgen]
-pub fn process_image_style(
-    _image_data: &[u8],
-    style: &str,
-) -> JsValue {
-    // Currently only ONNX styles are supported
-    let result = StyleTransferResult {
-        success: false,
-        message: format!("Style '{}' not supported. Only ONNX styles are available.", style),
-        processed_image_data: None,
-    };
-    return serde_wasm_bindgen::to_value(&result).unwrap_or_else(|_| JsValue::NULL);
+/// # Safety
+/// `photo` must hold `4 * pixels` bytes and `tensor` `3 * pixels` floats.
+#[no_mangle]
+pub unsafe extern "C" fn photo_to_tensor(photo: *const u8, pixels: usize, tensor: *mut f32) {
+    to_tensor(
+        std::slice::from_raw_parts(photo, 4 * pixels),
+        std::slice::from_raw_parts_mut(tensor, 3 * pixels),
+    );
 }
 
+/// # Safety
+/// `tensor` must hold `3 * pixels` floats and `picture` `4 * pixels` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn tensor_to_picture(tensor: *const f32, pixels: usize, picture: *mut u8) {
+    to_picture(
+        std::slice::from_raw_parts(tensor, 3 * pixels),
+        std::slice::from_raw_parts_mut(picture, 4 * pixels),
+    );
+}
 
+fn to_tensor(photo: &[u8], tensor: &mut [f32]) {
+    let pixels = photo.len() / 4;
+    let (red, rest) = tensor.split_at_mut(pixels);
+    let (green, blue) = rest.split_at_mut(pixels);
+    for (i, rgba) in photo.chunks_exact(4).enumerate() {
+        red[i] = f32::from(rgba[0]);
+        green[i] = f32::from(rgba[1]);
+        blue[i] = f32::from(rgba[2]);
+    }
+}
 
-
-
-
-
-
-
-
+/// Models overshoot 0 to 255 on strong strokes; `as u8` clamps those instead of wrapping.
+fn to_picture(tensor: &[f32], picture: &mut [u8]) {
+    let pixels = picture.len() / 4;
+    let (red, rest) = tensor.split_at(pixels);
+    let (green, blue) = rest.split_at(pixels);
+    for (i, rgba) in picture.chunks_exact_mut(4).enumerate() {
+        rgba[0] = (red[i] + 0.5) as u8;
+        rgba[1] = (green[i] + 0.5) as u8;
+        rgba[2] = (blue[i] + 0.5) as u8;
+        rgba[3] = 255;
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_greet() {
-        let result = greet("World");
-        assert_eq!(result, "Hello, World! Welcome to Image Style Transfer");
+    fn a_photo_survives_the_round_trip() {
+        let photo = [255, 0, 10, 255, 1, 2, 3, 255];
+        let mut tensor = [0.0; 6];
+        to_tensor(&photo, &mut tensor);
+        assert_eq!(tensor, [255.0, 1.0, 0.0, 2.0, 10.0, 3.0]);
+
+        let mut picture = [0; 8];
+        to_picture(&tensor, &mut picture);
+        assert_eq!(picture, photo);
     }
 
     #[test]
-    fn test_style_transfer_result_creation() {
-        let result = StyleTransferResult {
-            success: true,
-            message: "Test message".to_string(),
-            processed_image_data: Some("test_data".to_string()),
-        };
-        
-        assert_eq!(result.success, true);
-        assert_eq!(result.message, "Test message");
-        assert_eq!(result.processed_image_data, Some("test_data".to_string()));
+    fn strokes_outside_the_range_are_clamped() {
+        let mut picture = [0; 4];
+        to_picture(&[-212.0, 474.0, 99.6], &mut picture);
+        assert_eq!(picture, [0, 255, 100, 255]);
     }
 }

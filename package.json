@@ -12,10 +12,8 @@
     "dev:frontend": "cd frontend && npm run dev",
     "build": "npm run build:frontend",
     "build:frontend": "cd frontend && npm run build",
-    "build:rust": "cd rust-backend && cargo build --target wasm32-unknown-unknown",
-    "build:wasm": "npm run build:rust && wasm-pack build rust-backend --target web",
-    "setup": "npm install && npm run setup:rust",
-    "setup:rust": "cd rust-backend && cargo install wasm-pack"
+    "build:wasm": "cd rust-backend && RUSTFLAGS='-C target-feature=+simd128' cargo build --release --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/image_style_transfer.wasm ../frontend/public/",
+    "setup": "npm install && rustup target add wasm32-unknown-unknown"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

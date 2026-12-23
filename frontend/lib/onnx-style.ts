@@ -1,3 +1,5 @@
+import { photoToTensor, tensorToPicture } from "./pixels";
+
 export type FastStyleId =
   | "udnie"
   | "candy"
@@ -100,67 +102,13 @@ function createLetterboxedCanvas(
   return canvas;
 }
 
-function imageDataToCHWFloat32(imageData: ImageData): Float32Array {
-  const { data, width, height } = imageData;
-  const out = new Float32Array(3 * width * height);
-  let oR = 0;
-  let oG = width * height;
-  let oB = 2 * width * height;
-  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
-    out[oR++] = r / 255;
-    out[oG++] = g / 255;
-    out[oB++] = b / 255;
-  }
-  return out;
-}
-
-function chwToImageData(
-  chw: Float32Array,
-  width: number,
-  height: number
-): ImageData {
-  const out = new Uint8ClampedArray(width * height * 4);
-  const planeSize = width * height;
-  let min = Infinity;
-  let max = -Infinity;
-  for (let i = 0; i < chw.length; i++) {
-    const v = chw[i];
-    if (v < min) min = v;
-    if (v > max) max = v;
-  }
-  const scale = max - min === 0 ? 1 : 1 / (max - min);
-  for (let p = 0, i = 0; p < planeSize; p++) {
-    let r = chw[p];
-    let g = chw[p + planeSize];
-    let b = chw[p + 2 * planeSize];
-    // Try common output ranges: [0,1], [-1,1], or arbitrary; normalize to [0,255]
-    if (max <= 1.2 && min >= -0.2) {
-      // assume [0,1] or ~
-      r = Math.min(1, Math.max(0, r));
-      g = Math.min(1, Math.max(0, g));
-      b = Math.min(1, Math.max(0, b));
-      out[i++] = r * 255;
-      out[i++] = g * 255;
-      out[i++] = b * 255;
-      out[i++] = 255;
-    } else if (max <= 1.1 && min >= -1.1) {
-      // [-1,1]
-      out[i++] = (r * 0.5 + 0.5) * 255;
-      out[i++] = (g * 0.5 + 0.5) * 255;
-      out[i++] = (b * 0.5 + 0.5) * 255;
-      out[i++] = 255;
-    } else {
-      // normalize by observed min/max
-      out[i++] = (r - min) * scale * 255;
-      out[i++] = (g - min) * scale * 255;
-      out[i++] = (b - min) * scale * 255;
-      out[i++] = 255;
-    }
-  }
-  return new ImageData(out, width, height);
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("this file is not a picture the browser can open"));
+    img.src = src;
+  });
 }
 
 // ImageNet 1000 class mapping
@@ -908,135 +856,71 @@ function getClassName(classId: number): string {
   return IMAGENET_CLASSES[classId] || `Unknown class ${classId}`;
 }
 
+/** The longest side of the painting. Time grows with the area: this takes a few seconds on a phone. */
+const LONGEST_SIDE = 640;
+
+/** The models halve the picture twice and double it back, so both sides must divide by four. */
+function paintingSize(img: HTMLImageElement): { width: number; height: number } {
+  const scale = Math.min(
+    1,
+    LONGEST_SIDE / Math.max(img.naturalWidth, img.naturalHeight)
+  );
+  const side = (length: number) => Math.max(32, Math.round((length * scale) / 4) * 4);
+  return { width: side(img.naturalWidth), height: side(img.naturalHeight) };
+}
+
 export async function runFastStyleOnnx(
   imageSrc: string,
   style: FastStyleId
 ): Promise<string> {
-  try {
-    console.log(`Starting style transfer with style: ${style}`);
-    const session = await getSession(style);
+  const img = await loadImage(imageSrc);
+  const { width, height } = paintingSize(img);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, width, height);
 
-    // Resolve input dimensions from model (default to 224x224 for Fast Neural Style)
-    const inputName = session.inputNames[0];
-    const inputMeta = session.inputMetadata[inputName];
-    const dims = inputMeta?.dimensions as Array<number | string> | undefined;
-    const H =
-      Array.isArray(dims) && typeof dims[2] === "number" && dims[2] > 0
-        ? dims[2]
-        : 224;
-    const W =
-      Array.isArray(dims) && typeof dims[3] === "number" && dims[3] > 0
-        ? dims[3]
-        : 224;
-
-    // Load image
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.crossOrigin = "anonymous";
-      el.onload = () => resolve(el);
-      el.onerror = (e) => reject(e);
-      el.src = imageSrc;
-    });
-
-    // Letterbox + tensorize
-    const canvas = createLetterboxedCanvas(img, W, H);
-    const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
-    const imageData = ctx.getImageData(0, 0, W, H);
-    const chw = imageDataToCHWFloat32(imageData);
-
-    const ort = await loadOrt();
-    const input = new ort.Tensor("float32", chw, [1, 3, H, W]);
-    const feeds: Record<string, any> = { [inputName]: input };
-
-    const results = await session.run(feeds);
-    const outputName = session.outputNames[0];
-    const output = results[outputName] as any;
-
-    // Convert back to ImageData
-    const outChw = output.data as Float32Array;
-    const outImage = chwToImageData(outChw, W, H);
-    ctx.putImageData(outImage, 0, 0);
-    return canvas.toDataURL("image/png");
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    console.error("ONNX fast style error:", reason);
-    throw new Error(`ONNX failed: ${reason}`);
-  }
+  const [session, tensor] = await Promise.all([
+    getSession(style),
+    photoToTensor(ctx.getImageData(0, 0, width, height)),
+  ]);
+  const ort = await loadOrt();
+  const started = performance.now();
+  const results = await session.run({
+    [session.inputNames[0]]: new ort.Tensor("float32", tensor, [1, 3, height, width]),
+  });
+  const painted = results[session.outputNames[0]].data as Float32Array;
+  ctx.putImageData(await tensorToPicture(painted, width, height), 0, 0);
+  console.log(
+    `[style] ${style} painted ${width}x${height} in ${Math.round(performance.now() - started)} ms`
+  );
+  return canvas.toDataURL("image/png");
 }
 
-export async function runAdversarialInception(
-  imageSrc: string
-): Promise<{ image: string; classification: string }> {
-  try {
-    console.log("Starting adversarial Inception v3 processing");
-    const session = await getSession("adv-inception-v3");
-
-    // Inception v3 typically expects 299x299 input
-    const H = 299;
-    const W = 299;
-
-    // Load image
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.crossOrigin = "anonymous";
-      el.onload = () => resolve(el);
-      el.onerror = (e) => reject(e);
-      el.src = imageSrc;
-    });
-
-    // Letterbox + tensorize
-    const canvas = createLetterboxedCanvas(img, W, H);
-    const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
-    const imageData = ctx.getImageData(0, 0, W, H);
-    const chw = imageDataToCHWFloat32(imageData);
-
-    const ort = await loadOrt();
-    const input = new ort.Tensor("float32", chw, [1, 3, H, W]);
-    const feeds: Record<string, any> = { [session.inputNames[0]]: input };
-
-    const results = await session.run(feeds);
-    const outputName = session.outputNames[0];
-    const output = results[outputName] as any;
-
-    // Get classification results (top 5 predictions)
-    const rawOutput = output.data as Float32Array;
-
-    // Apply softmax to convert raw logits to probabilities
-    const maxVal = Math.max(...Array.from(rawOutput));
-    const expValues = Array.from(rawOutput).map((val) =>
-      Math.exp(val - maxVal)
-    );
-    const sumExp = expValues.reduce((sum, val) => sum + val, 0);
-    const probabilities = expValues.map((val) => val / sumExp);
-
-    const top5 = Array.from(probabilities)
-      .map((prob, index) => ({ prob, index }))
-      .sort((a, b) => b.prob - a.prob)
-      .slice(0, 5);
-
-    // Return a proper classification result with class names
-    const topClassName = getClassName(top5[0].index);
-    const secondClassName = getClassName(top5[1].index);
-    const thirdClassName = getClassName(top5[2].index);
-
-    const classification = `Top prediction: ${topClassName} (${(
-      top5[0].prob * 100
-    ).toFixed(2)}%)
-Second: ${secondClassName} (${(top5[1].prob * 100).toFixed(2)}%)
-Third: ${thirdClassName} (${(top5[2].prob * 100).toFixed(2)}%)`;
-
-    // Return both the processed image and classification
-    const outChw = output.data as Float32Array;
-    const outImage = chwToImageData(outChw, W, H);
-    ctx.putImageData(outImage, 0, 0);
-
-    return {
-      image: canvas.toDataURL("image/png"),
-      classification,
-    };
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    console.error("ONNX adversarial inception error:", reason);
-    throw new Error(`ONNX failed: ${reason}`);
-  }
+export async function runAdversarialInception(imageSrc: string): Promise<string> {
+  const SIDE = 299;
+  const canvas = createLetterboxedCanvas(await loadImage(imageSrc), SIDE, SIDE);
+  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
+  const [session, tensor] = await Promise.all([
+    getSession("adv-inception-v3"),
+    photoToTensor(ctx.getImageData(0, 0, SIDE, SIDE)),
+  ]);
+  const ort = await loadOrt();
+  // This one was trained on 0 to 1.
+  const input = tensor.map((value) => value / 255);
+  const results = await session.run({
+    [session.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, SIDE, SIDE]),
+  });
+  const scores = Array.from(results[session.outputNames[0]].data as Float32Array);
+  const highest = Math.max(...scores);
+  const weights = scores.map((score) => Math.exp(score - highest));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  return weights
+    .map((weight, id) => ({ name: getClassName(id).split(",")[0], share: weight / total }))
+    .sort((a, b) => b.share - a.share)
+    .slice(0, 3)
+    .map(({ name, share }) => `${name} ${(share * 100).toFixed(1)}%`)
+    .join("\n");
 }
