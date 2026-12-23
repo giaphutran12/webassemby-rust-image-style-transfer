@@ -158,7 +158,6 @@ The application uses ONNX fast neural style models for instant image transformat
 
 1. **WebAssembly not loading**
 
-   - Check if wasm-pack is installed
    - Verify Rust target is added
    - Check browser console for errors
 

@@ -10,9 +10,6 @@ Get your Image Style Transfer app running in under 5 minutes!
 # Install Rust (if you don't have it)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-# Install wasm-pack
-cargo install wasm-pack
-
 # Add WebAssembly target
 rustup target add wasm32-unknown-unknown
 ```

@@ -142,7 +142,7 @@ export default function ImageStyleTransfer() {
         {/* Left Column - Image Upload and Style Selection */}
         <div className="space-y-6">
           {/* Image Upload */}
-          <div className="card animate-float">
+          <div className="card">
             <h3 className="text-xl font-semibold text-white mb-4">
               Upload Image
             </h3>
@@ -188,7 +188,7 @@ export default function ImageStyleTransfer() {
           </div>
 
           {/* Style Selection */}
-          <div className="card animate-float">
+          <div className="card">
             <h3 className="text-xl font-semibold text-white mb-4">
               Choose Style
             </h3>
@@ -246,7 +246,7 @@ export default function ImageStyleTransfer() {
 
         {/* Right Column - Results */}
         <div className="space-y-6">
-          <div className="card animate-float">
+          <div className="card">
             <h3 className="text-xl font-semibold text-white mb-4">Results</h3>
 
             {!result && !isProcessing && (
